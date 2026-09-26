@@ -894,6 +894,51 @@ TEST(contract_visualbasic_call_never_lands_on_enum_member) {
     PASS();
 }
 
+/* Structured Text end to end: a FUNCTION_BLOCK that EXTENDS one in another
+ * file, with a METHOD exported after its END_FUNCTION_BLOCK (the vendor export
+ * layout) that calls the base block's method. The graph must hold the
+ * INHERITS edge, the method's CALLS edge, and the method at its file line. */
+TEST(contract_st_exported_member_inherits_and_calls) {
+    static const LangFile f[] = {{"FB_Base.st", "FUNCTION_BLOCK FB_Base\n"
+                                                "VAR\n"
+                                                "  count : INT;\n"
+                                                "END_VAR\n"
+                                                "METHOD Reset : BOOL\n"
+                                                "count := 0;\n"
+                                                "Reset := TRUE;\n"
+                                                "END_METHOD\n"
+                                                "END_FUNCTION_BLOCK\n"},
+                                 {"FB_Axis.st", "FUNCTION_BLOCK FB_Axis EXTENDS FB_Base\n" /* 1 */
+                                                "VAR\n"                                    /* 2 */
+                                                "  moves : INT;\n"                         /* 3 */
+                                                "END_VAR\n"                                /* 4 */
+                                                "moves := moves + 1;\n"                    /* 5 */
+                                                "END_FUNCTION_BLOCK\n"                     /* 6 */
+                                                "\n"                                       /* 7 */
+                                                "METHOD Home : BOOL\n"                     /* 8 */
+                                                "Home := Reset();\n"                       /* 9 */
+                                                "END_METHOD\n"}};                          /* 10 */
+    LangProj lp;
+    cbm_store_t *store = lang_index_files(&lp, f, 2);
+    ASSERT_TRUE(store != NULL);
+
+    int inherits = edges_between_names(store, lp.project, "FB_Axis", "INHERITS", "FB_Base");
+
+    cbm_node_t *home = NULL;
+    int nhome = 0;
+    ASSERT_EQ(cbm_store_find_nodes_by_name(store, lp.project, "Home", &home, &nhome), CBM_STORE_OK);
+    ASSERT_TRUE(nhome >= 1);
+    int home_line = home[0].start_line;
+    int calls = edges_between_names(store, lp.project, "Home", "CALLS", "Reset");
+
+    cbm_store_free_nodes(home, nhome);
+    lang_cleanup(&lp, store);
+    ASSERT_EQ(inherits, 1);
+    ASSERT_EQ(calls, 1);
+    ASSERT_EQ(home_line, 8);
+    PASS();
+}
+
 TEST(contract_all_grammars_in_graph) {
     int n = (int)CBM_GRAMMAR_CASES_COUNT;
     if (n > GRAMMAR_BREADTH_MAX) {
@@ -2101,6 +2146,7 @@ SUITE(lang_contract) {
     RUN_TEST(contract_visualbasic_winforms_graph);
     RUN_TEST(contract_visualbasic_indexing_is_a_field_usage);
     RUN_TEST(contract_visualbasic_call_never_lands_on_enum_member);
+    RUN_TEST(contract_st_exported_member_inherits_and_calls);
     RUN_TEST(contract_all_grammars_in_graph);
 
     /* CALLS-edge breadth across non-LSP languages (P5). */
